@@ -94,6 +94,9 @@ test("relay streams an i.redd.it image through with CORS", async () => {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
   assert.equal(response.headers.get("Content-Type"), "image/png");
+  assert.equal(response.headers.get("Vary"), "Origin");
+  assert.equal(response.headers.get("Cache-Control"), "private, max-age=86400");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
   assert.equal(await response.text(), "png");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, IMAGE, "port and query are dropped");
@@ -117,7 +120,8 @@ for (const [name, url] of [
 for (const [name, fetch, status] of [
   ["non-image content", imageResponse({ "Content-Type": "text/html", "Content-Length": "3" }), 502],
   ["declared oversize", imageResponse({ "Content-Type": "image/png", "Content-Length": String(15 * 1024 * 1024 + 1) }), 413],
-  ["unknown size", imageResponse({ "Content-Type": "image/png" }), 413],
+  ["SVG content", imageResponse({ "Content-Type": "image/svg+xml", "Content-Length": "3" }), 502],
+  ["no body", async () => new Response(null, { status: 200, headers: PNG }), 502],
   ["upstream error", async () => new Response("no", { status: 404, headers: PNG }), 502],
   ["upstream exception", async () => { throw new TypeError("network down"); }, 504],
 ]) {
@@ -142,4 +146,25 @@ test("relay rejection survives an already-errored upstream body", async () => {
   const fetch = async () => new Response(body, { status: 200, headers: { "Content-Type": "text/html", "Content-Length": "3" } });
   const response = await relay(new Request(requestUrl(IMAGE)), fetch);
   assert.equal(response.status, 502);
+});
+
+test("relay accepts an image with no Content-Length and mixed-case type", async () => {
+  const response = await relay(new Request(requestUrl(IMAGE)), imageResponse({ "Content-Type": "Image/PNG" }));
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "png");
+});
+
+test("relay counts bytes across chunks against the cap", async () => {
+  const half = 8 * 1024 * 1024;
+  const fetch = async () => new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(half)); controller.enqueue(new Uint8Array(half)); controller.close(); },
+  }), { status: 200, headers: { "Content-Type": "image/png" } });
+  const response = await relay(new Request(requestUrl(IMAGE)), fetch);
+  await assert.rejects(response.arrayBuffer());
+});
+
+test("relay passes an image of exactly the cap", async () => {
+  const fetch = imageResponse({ "Content-Type": "image/png" }, new Uint8Array(15 * 1024 * 1024));
+  const response = await relay(new Request(requestUrl(IMAGE)), fetch);
+  assert.equal((await response.arrayBuffer()).byteLength, 15 * 1024 * 1024);
 });

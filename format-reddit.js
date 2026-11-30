@@ -52,12 +52,15 @@ const postUrl = (post) => (/^\/(?:r|user)\/[\w-]+\/comments\/\w+\//.test(post.pe
 
 // Reddit's image hosts send no CORS header, so the file is downloaded through our relay.
 // A preview.redd.it image is fetched as its i.redd.it original (same media id). Preview names
-// can carry a title slug ("title-v0-<id>.jpg"); the id is the last part.
+// can carry a title slug ("title-v0-<id>.jpg"); any other preview shape is left as it is.
+// shortcut: assumes the original keeps the preview's extension; probe .jpeg/.jpg if live 404s show up.
+const PREVIEW_FILE = /^\/(?:[\w-]+-v0-)?(\w+\.(?:jpe?g|png|gif|webp))$/i;
+
 function attachUrl(url) {
   const { hostname, pathname } = new URL(url);
-  if (hostname !== "i.redd.it" && hostname !== "preview.redd.it") return url;
-  const file = hostname === "i.redd.it" ? pathname.slice(1) : pathname.slice(1).split("-").pop();
-  return `${RELAY}?url=${encodeURIComponent("https://i.redd.it/" + file)}`;
+  const file = hostname === "i.redd.it" ? pathname.slice(1)
+    : hostname === "preview.redd.it" ? pathname.match(PREVIEW_FILE)?.[1] : null;
+  return file ? `${RELAY}?url=${encodeURIComponent("https://i.redd.it/" + file)}` : url;
 }
 
 function imageLine(url, post, images, caption) {

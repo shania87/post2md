@@ -14,6 +14,7 @@ const IMAGE_HOSTS = new Set(["i.redd.it"]);
 const IMAGE_PATH = /^\/\w+\.(?:jpe?g|png|gif|webp)$/i;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const IMAGE_TIMEOUT_MS = 20000;
+const IMAGE_TYPE = /^\s*image\/(?:jpeg|png|gif|webp)\s*(?:;|$)/i;
 const ALLOWED_ORIGINS = new Set(["https://shania87.github.io", "http://localhost:8000", "http://127.0.0.1:8000"]);
 const MAX_HOPS = 3;
 
@@ -81,7 +82,8 @@ function capped(body) {
   }));
 }
 
-// Streams the image instead of buffering it. A declared size over the cap is refused up front.
+// Streams the image instead of buffering it. A declared size over the cap is refused up front;
+// capped() enforces it on the bytes either way, so a missing Content-Length is fine.
 async function fetchImage(url, origin, fetchImpl) {
   let res;
   try {
@@ -91,17 +93,19 @@ async function fetchImage(url, origin, fetchImpl) {
     return reply(504, { error: "Reddit's image host didn't answer." }, origin);
   }
   const type = res.headers.get("Content-Type") || "";
-  const length = Number(res.headers.get("Content-Length"));
-  const refused = !res.ok || !type.startsWith("image/")
+  const length = Number(res.headers.get("Content-Length") ?? 0);
+  const refused = !res.ok || !res.body || !IMAGE_TYPE.test(type)
     ? reply(502, { error: `Reddit's image host returned HTTP ${res.status}.` }, origin)
-    : !(length > 0 && length <= MAX_IMAGE_BYTES)
-      ? reply(413, { error: "Image too large or of unknown size." }, origin)
+    : length > MAX_IMAGE_BYTES
+      ? reply(413, { error: "Image too large." }, origin)
       : null;
   if (refused) {
     try { await res.body?.cancel(); } catch { /* an errored body needs no cancelling */ }
     return refused;
   }
-  const headers = { "Content-Type": type, "Cache-Control": "public, max-age=86400", "Vary": "Origin" };
+  // private: the CORS header depends on Origin, and shared caches may ignore Vary.
+  const headers = { "Content-Type": type, "Cache-Control": "private, max-age=86400", "Vary": "Origin",
+    "X-Content-Type-Options": "nosniff" };
   if (ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
   return new Response(capped(res.body), { status: 200, headers });
 }

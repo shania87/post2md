@@ -1,0 +1,47 @@
+name: deploy-worker
+
+# Pages deploys itself from main. The relay Worker does not, so this deploys it
+# whenever a merge to main touches worker/. Run it by hand to redeploy without a change.
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two deploys at once, and never cancel one halfway.
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          wranglerVersion: "4.169.1"
+          command: deploy
+      # The relay answers GET only; a HEAD check would always say 405.
+      - name: Smoke-test the relay
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://shania87.github.io' \
+            'https://post2md-threads.llmdragons.workers.dev/?url=https%3A%2F%2Fexample.com%2F')
+          echo "relay answered $code to a foreign URL"
+          test "$code" = 400

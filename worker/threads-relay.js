@@ -13,6 +13,7 @@ const REDDIT_POST = /^\/r\/\w+\/comments\/\w+(?:\/|$)/;
 const IMAGE_HOSTS = new Set(["i.redd.it"]);
 const IMAGE_PATH = /^\/\w+\.(?:jpe?g|png|gif|webp)$/i;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const IMAGE_TIMEOUT_MS = 20000;
 const ALLOWED_ORIGINS = new Set(["https://shania87.github.io", "http://localhost:8000", "http://127.0.0.1:8000"]);
 const MAX_HOPS = 3;
 
@@ -48,7 +49,8 @@ export const redditShareUrl = (raw) => redditUrl(raw, REDDIT_SHARE);
 export function imageUrl(raw) {
   let url;
   try { url = new URL(raw); } catch { return null; }
-  return allowed(url, IMAGE_HOSTS, IMAGE_PATH) ? new URL(url.origin + url.pathname) : null;
+  // Rebuilt from the fixed host, so a port or query in the input never reaches the fetch.
+  return allowed(url, IMAGE_HOSTS, IMAGE_PATH) ? new URL("https://i.redd.it" + url.pathname) : null;
 }
 
 function reply(status, body, origin) {
@@ -67,17 +69,30 @@ async function resolveRedditShare(url, origin, fetchImpl) {
   return reply(200, { url: post.href }, origin);
 }
 
+// Streams the image instead of buffering it, so the size cap must come from Content-Length.
 async function fetchImage(url, origin, fetchImpl) {
-  const res = await fetchImpl(url, { headers: { "User-Agent": BROWSER_HEADERS["User-Agent"] }, redirect: "manual" });
+  let res;
+  try {
+    res = await fetchImpl(url, { headers: { "User-Agent": BROWSER_HEADERS["User-Agent"] }, redirect: "manual",
+      signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS) });
+  } catch {
+    return reply(504, { error: "Reddit's image host didn't answer." }, origin);
+  }
   const type = res.headers.get("Content-Type") || "";
-  if (!res.ok || !type.startsWith("image/")) return reply(502, { error: `Reddit's image host returned HTTP ${res.status}.` }, origin);
-  const tooBig = reply(413, { error: "Image too large." }, origin);
-  if (Number(res.headers.get("Content-Length")) > MAX_IMAGE_BYTES) return tooBig;
-  const body = await res.arrayBuffer();
-  if (body.byteLength > MAX_IMAGE_BYTES) return tooBig;
-  const headers = { "Content-Type": type, "Cache-Control": "public, max-age=86400", "Vary": "Origin" };
+  const length = Number(res.headers.get("Content-Length"));
+  const refused = !res.ok || !type.startsWith("image/")
+    ? reply(502, { error: `Reddit's image host returned HTTP ${res.status}.` }, origin)
+    : !(length > 0 && length <= MAX_IMAGE_BYTES)
+      ? reply(413, { error: "Image too large or of unknown size." }, origin)
+      : null;
+  if (refused) {
+    await res.body?.cancel();
+    return refused;
+  }
+  const headers = { "Content-Type": type, "Content-Length": String(length),
+    "Cache-Control": "public, max-age=86400", "Vary": "Origin" };
   if (ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
-  return new Response(body, { status: 200, headers });
+  return new Response(res.body, { status: 200, headers });
 }
 
 export async function relay(request, fetchImpl = fetch) {

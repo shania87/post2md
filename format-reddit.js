@@ -50,10 +50,16 @@ const postUrl = (post) => (/^\/(?:r|user)\/[\w-]+\/comments\/\w+\//.test(post.pe
   ? `https://www.reddit.com${post.permalink}`
   : `https://www.reddit.com/comments/${post.id}/`);
 
+// Reddit's image hosts send no CORS header, so the file is downloaded through our relay.
+// A preview.redd.it image is fetched as its i.redd.it original (same media id).
+function attachUrl(url) {
+  const { hostname, pathname } = new URL(url);
+  if (hostname !== "i.redd.it" && hostname !== "preview.redd.it") return url;
+  return `${RELAY}?url=${encodeURIComponent("https://i.redd.it" + pathname)}`;
+}
+
 function imageLine(url, post, images, caption) {
-  // i.redd.it sends no CORS header, so the file is downloaded through our relay.
-  const fetchUrl = new URL(url).hostname === "i.redd.it" ? `${RELAY}?url=${encodeURIComponent(url)}` : url;
-  images.push({ url, fetchUrl, checked: true, tweetId: post.id });
+  images.push({ url, fetchUrl: attachUrl(url), checked: true, tweetId: post.id });
   const line = `![Image ${images.length}](${mdUrl(url)})`;
   return caption ? `${line} ${caption}` : line;
 }

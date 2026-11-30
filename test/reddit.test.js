@@ -86,8 +86,19 @@ test("gallery: every item attached in gallery order", async () => {
   const { markdown, images } = await format("1y39kxx", "gallery", null);
   const order = p.gallery_data.items.map((item) => p.media_metadata[item.media_id].s.u);
   assert.deepEqual(images.map((img) => img.url), order);
+  assert.deepEqual(images.map((img) => img.fetchUrl), order.map((url) => `${RELAY}?url=${encodeURIComponent(url)}`));
   assert.ok(markdown.includes(`![Image 1](${order[0]})  ![Image 2](${order[1]})`));
   assert.match(markdown, /## Comments\n\n_Comments couldn't be loaded._/);
+});
+
+test("a preview.redd.it gallery image is fetched as its i.redd.it original", async () => {
+  const data = structuredClone(fixture("gallery"));
+  const p = data.data[0], id = p.gallery_data.items[0].media_id;
+  p.media_metadata[id].s.u = `https://preview.redd.it/${id}.jpeg?width=640&s=abc`;
+  const { images } = formatReddit(await loadReddit({ site: "reddit", id: "1y39kxx" },
+    fakeFetch({ ...routesFor("1y39kxx", "gallery", null), "/posts/ids?ids=1y39kxx": data })));
+  assert.equal(images[0].url, p.media_metadata[id].s.u);
+  assert.equal(images[0].fetchUrl, `${RELAY}?url=${encodeURIComponent(`https://i.redd.it/${id}.jpeg`)}`);
 });
 
 test("crosspost uses the original's media and says where it came from", async () => {
@@ -97,6 +108,7 @@ test("crosspost uses the original's media and says where it came from", async ()
   assert.ok(markdown.includes('**Original title:** "The Wife Wolf". A crumpled paper towel in my weed bag.'));
   assert.equal(images.length, 1);
   assert.equal(images[0].url, "https://i.redd.it/2tc7bnpnl93i1.jpeg");
+  assert.equal(images[0].fetchUrl, `${RELAY}?url=${encodeURIComponent(images[0].url)}`);
   const sameTitle = structuredClone(post("crosspost"));
   sameTitle.title = sameTitle.crosspost_parent_list[0].title;
   assert.ok(!formatReddit({ post: sameTitle, comments: [] }).markdown.includes("Original title:"));

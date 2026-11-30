@@ -83,18 +83,22 @@ test("upstream 404 is a relay error", async () => {
 });
 
 const IMAGE = "https://i.redd.it/9e9sd6d4fh4i1.png";
+const PNG = { "Content-Type": "image/png", "Content-Length": "3" };
 const imageResponse = (headers, body = "png") => async () => new Response(body, { status: 200, headers });
 
-test("relay passes an i.redd.it image through with CORS", async () => {
+test("relay streams an i.redd.it image through with CORS", async () => {
   const calls = [];
-  const fetch = async (url) => { calls.push(String(url)); return imageResponse({ "Content-Type": "image/png" })(); };
+  const fetch = async (url, options) => { calls.push({ url: String(url), options }); return imageResponse(PNG)(); };
   const origin = "https://shania87.github.io";
-  const response = await relay(new Request(requestUrl(IMAGE + "?x=1"), { headers: { Origin: origin } }), fetch);
+  const response = await relay(new Request(requestUrl("https://i.redd.it:8443/9e9sd6d4fh4i1.png?x=1"), { headers: { Origin: origin } }), fetch);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
   assert.equal(response.headers.get("Content-Type"), "image/png");
   assert.equal(await response.text(), "png");
-  assert.deepEqual(calls, [IMAGE]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, IMAGE, "port and query are dropped");
+  assert.equal(calls[0].options.redirect, "manual");
+  assert.ok(calls[0].options.signal instanceof AbortSignal);
 });
 
 for (const [name, url] of [
@@ -111,13 +115,16 @@ for (const [name, url] of [
 }
 
 for (const [name, fetch, status] of [
-  ["non-image content", imageResponse({ "Content-Type": "text/html" }), 502],
-  ["declared oversize", imageResponse({ "Content-Type": "image/png", "Content-Length": String(16 * 1024 * 1024) }), 413],
-  ["actual oversize", imageResponse({ "Content-Type": "image/png" }, new Uint8Array(15 * 1024 * 1024 + 1)), 413],
-  ["upstream error", async () => new Response("no", { status: 404, headers: { "Content-Type": "image/png" } }), 502],
+  ["non-image content", imageResponse({ "Content-Type": "text/html", "Content-Length": "3" }), 502],
+  ["declared oversize", imageResponse({ "Content-Type": "image/png", "Content-Length": String(15 * 1024 * 1024 + 1) }), 413],
+  ["unknown size", imageResponse({ "Content-Type": "image/png" }), 413],
+  ["upstream error", async () => new Response("no", { status: 404, headers: PNG }), 502],
+  ["upstream exception", async () => { throw new TypeError("network down"); }, 504],
 ]) {
-  test(`relay rejects image with ${name}`, async () => {
-    const response = await relay(new Request(requestUrl(IMAGE)), fetch);
+  test(`relay rejects image with ${name}, keeping CORS`, async () => {
+    const origin = "https://shania87.github.io";
+    const response = await relay(new Request(requestUrl(IMAGE), { headers: { Origin: origin } }), fetch);
     assert.equal(response.status, status);
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
   });
 }

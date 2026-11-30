@@ -201,12 +201,22 @@ test("files: share rejecting while the clipboard is pending propagates the share
   }
 });
 
-test("prefetch downloads from fetchUrl when an image has one", async () => {
+test("prefetch downloads from fetchUrl when an image has one, with a timeout", async () => {
   const { prefetch } = await import("../share.js");
   const calls = [];
-  const fetch = async (url) => { calls.push(url); return new Response("png", { headers: { "Content-Type": "image/png" } }); };
+  const fetch = async (url, options) => { calls.push({ url, options }); return new Response("png", { headers: { "Content-Type": "image/png" } }); };
   const images = [{ url: "https://i.redd.it/a.png", fetchUrl: "https://relay/?url=a", tweetId: "p" }, { url: "https://x/b.jpg", tweetId: "p" }];
   await prefetch(images, fetch);
-  assert.deepEqual(calls, ["https://relay/?url=a", "https://x/b.jpg"]);
+  assert.deepEqual(calls.map((call) => call.url), ["https://relay/?url=a", "https://x/b.jpg"]);
+  assert.ok(calls.every((call) => call.options.signal instanceof AbortSignal));
   assert.equal(images[0].file.name, "post2md-p-1.png");
+});
+
+test("prefetch drops MIME parameters from the file name and type", async () => {
+  const { prefetch } = await import("../share.js");
+  const fetch = async () => new Response("jpg", { headers: { "Content-Type": "image/jpeg; profile=test" } });
+  const images = [{ url: "https://x/a", tweetId: "p" }];
+  await prefetch(images, fetch);
+  assert.equal(images[0].file.name, "post2md-p-1.jpg");
+  assert.equal(images[0].file.type, "image/jpeg");
 });

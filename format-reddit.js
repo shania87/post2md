@@ -1,5 +1,7 @@
 // Turns loadReddit() output into markdown plus the list of images worth attaching.
 
+import { RELAY } from "./threads.js";
+
 const MAX_REPLY_DEPTH = 4;
 const REMOVED = new Set(["[removed]", "[deleted]"]);
 const COMMENT_MEDIA_RE = /!\[(gif|img)\]\(([^)\s]+)\)/gi;
@@ -49,7 +51,9 @@ const postUrl = (post) => (/^\/(?:r|user)\/[\w-]+\/comments\/\w+\//.test(post.pe
   : `https://www.reddit.com/comments/${post.id}/`);
 
 function imageLine(url, post, images, caption) {
-  images.push({ url, checked: true, tweetId: post.id });
+  // i.redd.it sends no CORS header, so the file is downloaded through our relay.
+  const fetchUrl = new URL(url).hostname === "i.redd.it" ? `${RELAY}?url=${encodeURIComponent(url)}` : url;
+  images.push({ url, fetchUrl, checked: true, tweetId: post.id });
   const line = `![Image ${images.length}](${mdUrl(url)})`;
   return caption ? `${line} ${caption}` : line;
 }

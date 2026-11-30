@@ -7,7 +7,7 @@ const MAX_FILES = 4;
 export async function prefetch(images, fetchImpl = fetch) {
   await Promise.all(images.map(async (img, i) => {
     try {
-      const res = await fetchImpl(img.url);
+      const res = await fetchImpl(img.fetchUrl || img.url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg");

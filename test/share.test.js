@@ -200,3 +200,13 @@ test("files: share rejecting while the clipboard is pending propagates the share
     process.removeListener("unhandledRejection", onUnhandled);
   }
 });
+
+test("prefetch downloads from fetchUrl when an image has one", async () => {
+  const { prefetch } = await import("../share.js");
+  const calls = [];
+  const fetch = async (url) => { calls.push(url); return new Response("png", { headers: { "Content-Type": "image/png" } }); };
+  const images = [{ url: "https://i.redd.it/a.png", fetchUrl: "https://relay/?url=a", tweetId: "p" }, { url: "https://x/b.jpg", tweetId: "p" }];
+  await prefetch(images, fetch);
+  assert.deepEqual(calls, ["https://relay/?url=a", "https://x/b.jpg"]);
+  assert.equal(images[0].file.name, "post2md-p-1.png");
+});

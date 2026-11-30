@@ -5,6 +5,7 @@ import { resolve } from "../resolve.js";
 import { API, FetchError, loadReddit } from "../reddit.js";
 import { formatReddit } from "../format-reddit.js";
 import { relay, redditShareUrl } from "../worker/threads-relay.js";
+import { RELAY } from "../threads.js";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/reddit-${name}.json`, import.meta.url), "utf8"));
 const post = (name) => fixture(name).data[0];
@@ -58,7 +59,7 @@ test("image post: header, body, attached image and nested comments by score", as
   assert.equal(title, "r/SingaporeRaw on Reddit");
   assert.match(markdown, /^# what is happening\n\nSource: https:\/\/www\.reddit\.com\/r\/SingaporeRaw\/comments\/1x0ksoi\/what_is_happening\/  ·  r\/SingaporeRaw  ·  u\/Patient_Wrap_1138  ·  \d{4}-\d\d-\d\d \d\d:\d\d UTC  ·  28 points, 31 comments/);
   assert.ok(markdown.includes(p.selftext.trim()));
-  assert.deepEqual(images, [{ url: p.url, checked: true, tweetId: "1x0ksoi" }]);
+  assert.deepEqual(images, [{ url: p.url, fetchUrl: `${RELAY}?url=${encodeURIComponent(p.url)}`, checked: true, tweetId: "1x0ksoi" }]);
   assert.ok(markdown.includes(`![Image 1](${p.url})`));
   // Top level is highest score first; replies sit one level deeper under their parent.
   const tops = [...markdown.matchAll(/^> \*\*u\/[^*]+\*\* · (-?\d+) points?$/gm)].map((m) => Number(m[1]));

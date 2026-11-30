@@ -81,3 +81,43 @@ test("upstream 404 is a relay error", async () => {
   assert.equal(response.status, 502);
   assert.match((await response.json()).error, /404/);
 });
+
+const IMAGE = "https://i.redd.it/9e9sd6d4fh4i1.png";
+const imageResponse = (headers, body = "png") => async () => new Response(body, { status: 200, headers });
+
+test("relay passes an i.redd.it image through with CORS", async () => {
+  const calls = [];
+  const fetch = async (url) => { calls.push(String(url)); return imageResponse({ "Content-Type": "image/png" })(); };
+  const origin = "https://shania87.github.io";
+  const response = await relay(new Request(requestUrl(IMAGE + "?x=1"), { headers: { Origin: origin } }), fetch);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
+  assert.equal(response.headers.get("Content-Type"), "image/png");
+  assert.equal(await response.text(), "png");
+  assert.deepEqual(calls, [IMAGE]);
+});
+
+for (const [name, url] of [
+  ["another host", "https://preview.redd.it/9e9sd6d4fh4i1.png"],
+  ["a non-image path", "https://i.redd.it/a/b.png"],
+  ["plain http", "http://i.redd.it/9e9sd6d4fh4i1.png"],
+]) {
+  test(`relay does not fetch an image from ${name}`, async () => {
+    let called = false;
+    const response = await relay(new Request(requestUrl(url)), async () => { called = true; });
+    assert.equal(response.status, 400);
+    assert.equal(called, false);
+  });
+}
+
+for (const [name, fetch, status] of [
+  ["non-image content", imageResponse({ "Content-Type": "text/html" }), 502],
+  ["declared oversize", imageResponse({ "Content-Type": "image/png", "Content-Length": String(16 * 1024 * 1024) }), 413],
+  ["actual oversize", imageResponse({ "Content-Type": "image/png" }, new Uint8Array(15 * 1024 * 1024 + 1)), 413],
+  ["upstream error", async () => new Response("no", { status: 404, headers: { "Content-Type": "image/png" } }), 502],
+]) {
+  test(`relay rejects image with ${name}`, async () => {
+    const response = await relay(new Request(requestUrl(IMAGE)), fetch);
+    assert.equal(response.status, status);
+  });
+}

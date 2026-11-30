@@ -128,3 +128,18 @@ for (const [name, fetch, status] of [
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), origin);
   });
 }
+
+test("relay stops an encoded image whose decoded size passes the cap", async () => {
+  const fetch = imageResponse({ "Content-Type": "image/png", "Content-Length": "3" }, new Uint8Array(15 * 1024 * 1024 + 1));
+  const response = await relay(new Request(requestUrl(IMAGE)), fetch);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Length"), null);
+  await assert.rejects(response.arrayBuffer());
+});
+
+test("relay rejection survives an already-errored upstream body", async () => {
+  const body = new ReadableStream({ start(controller) { controller.error(new Error("broken")); } });
+  const fetch = async () => new Response(body, { status: 200, headers: { "Content-Type": "text/html", "Content-Length": "3" } });
+  const response = await relay(new Request(requestUrl(IMAGE)), fetch);
+  assert.equal(response.status, 502);
+});

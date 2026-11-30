@@ -69,7 +69,19 @@ async function resolveRedditShare(url, origin, fetchImpl) {
   return reply(200, { url: post.href }, origin);
 }
 
-// Streams the image instead of buffering it, so the size cap must come from Content-Length.
+// Content-Length is the encoded size when upstream compresses, so decoded bytes are counted too.
+function capped(body) {
+  let seen = 0;
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      seen += chunk.byteLength;
+      if (seen > MAX_IMAGE_BYTES) controller.error(new Error("Image too large."));
+      else controller.enqueue(chunk);
+    },
+  }));
+}
+
+// Streams the image instead of buffering it. A declared size over the cap is refused up front.
 async function fetchImage(url, origin, fetchImpl) {
   let res;
   try {
@@ -86,13 +98,12 @@ async function fetchImage(url, origin, fetchImpl) {
       ? reply(413, { error: "Image too large or of unknown size." }, origin)
       : null;
   if (refused) {
-    await res.body?.cancel();
+    try { await res.body?.cancel(); } catch { /* an errored body needs no cancelling */ }
     return refused;
   }
-  const headers = { "Content-Type": type, "Content-Length": String(length),
-    "Cache-Control": "public, max-age=86400", "Vary": "Origin" };
+  const headers = { "Content-Type": type, "Cache-Control": "public, max-age=86400", "Vary": "Origin" };
   if (ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
-  return new Response(res.body, { status: 200, headers });
+  return new Response(capped(res.body), { status: 200, headers });
 }
 
 export async function relay(request, fetchImpl = fetch) {

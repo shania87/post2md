@@ -101,6 +101,15 @@ test("a preview.redd.it gallery image is fetched as its i.redd.it original", asy
   assert.equal(images[0].fetchUrl, `${RELAY}?url=${encodeURIComponent(`https://i.redd.it/${id}.jpeg`)}`);
 });
 
+test("a slugged preview.redd.it name is fetched by its media id", async () => {
+  const data = structuredClone(fixture("gallery"));
+  const p = data.data[0], id = p.gallery_data.items[0].media_id;
+  p.media_metadata[id].s.u = `https://preview.redd.it/some-title-v0-${id}.jpeg?width=640&format=pjpg&s=abc`;
+  const { images } = formatReddit(await loadReddit({ site: "reddit", id: "1y39kxx" },
+    fakeFetch({ ...routesFor("1y39kxx", "gallery", null), "/posts/ids?ids=1y39kxx": data })));
+  assert.equal(images[0].fetchUrl, `${RELAY}?url=${encodeURIComponent(`https://i.redd.it/${id}.jpeg`)}`);
+});
+
 test("crosspost uses the original's media and says where it came from", async () => {
   const { markdown, images } = await format("1y35rjx", "crosspost", null);
   assert.ok(markdown.includes("_Crossposted from r/u_chubbybronco by u/chubbybronco: " +

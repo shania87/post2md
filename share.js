@@ -8,8 +8,8 @@ const TIMEOUT_MS = 20000;
 export async function prefetch(images, fetchImpl = fetch) {
   await Promise.all(images.map(async (img, i) => {
     try {
-      // A stalled image would otherwise keep Share disabled.
-      const res = await fetchImpl(img.fetchUrl || img.url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      // A stalled image would otherwise keep Share disabled. Older browsers lack timeout(): no deadline there.
+      const res = await fetchImpl(img.fetchUrl || img.url, { signal: AbortSignal.timeout?.(TIMEOUT_MS) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const type = blob.type.split(";")[0].trim(); // drop MIME parameters, or they end up in the filename

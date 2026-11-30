@@ -220,3 +220,17 @@ test("prefetch drops MIME parameters from the file name and type", async () => {
   assert.equal(images[0].file.name, "post2md-p-1.jpg");
   assert.equal(images[0].file.type, "image/jpeg");
 });
+
+test("prefetch still downloads where AbortSignal.timeout is missing", async () => {
+  const { prefetch } = await import("../share.js");
+  const original = AbortSignal.timeout;
+  delete AbortSignal.timeout;
+  try {
+    const images = [{ url: "https://x/a.png", tweetId: "p" }];
+    await prefetch(images, async () => new Response("png", { headers: { "Content-Type": "image/png" } }));
+    assert.equal(images[0].error, undefined);
+    assert.equal(images[0].file.name, "post2md-p-1.png");
+  } finally {
+    AbortSignal.timeout = original;
+  }
+});

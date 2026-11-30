@@ -5,6 +5,7 @@ import { resolve } from "../resolve.js";
 import { API, FetchError, loadReddit } from "../reddit.js";
 import { formatReddit } from "../format-reddit.js";
 import { relay, redditShareUrl } from "../worker/threads-relay.js";
+import { RELAY } from "../threads.js";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/reddit-${name}.json`, import.meta.url), "utf8"));
 const post = (name) => fixture(name).data[0];
@@ -58,7 +59,7 @@ test("image post: header, body, attached image and nested comments by score", as
   assert.equal(title, "r/SingaporeRaw on Reddit");
   assert.match(markdown, /^# what is happening\n\nSource: https:\/\/www\.reddit\.com\/r\/SingaporeRaw\/comments\/1x0ksoi\/what_is_happening\/  ·  r\/SingaporeRaw  ·  u\/Patient_Wrap_1138  ·  \d{4}-\d\d-\d\d \d\d:\d\d UTC  ·  28 points, 31 comments/);
   assert.ok(markdown.includes(p.selftext.trim()));
-  assert.deepEqual(images, [{ url: p.url, checked: true, tweetId: "1x0ksoi" }]);
+  assert.deepEqual(images, [{ url: p.url, fetchUrl: `${RELAY}?url=${encodeURIComponent(p.url)}`, checked: true, tweetId: "1x0ksoi" }]);
   assert.ok(markdown.includes(`![Image 1](${p.url})`));
   // Top level is highest score first; replies sit one level deeper under their parent.
   const tops = [...markdown.matchAll(/^> \*\*u\/[^*]+\*\* · (-?\d+) points?$/gm)].map((m) => Number(m[1]));
@@ -85,8 +86,38 @@ test("gallery: every item attached in gallery order", async () => {
   const { markdown, images } = await format("1y39kxx", "gallery", null);
   const order = p.gallery_data.items.map((item) => p.media_metadata[item.media_id].s.u);
   assert.deepEqual(images.map((img) => img.url), order);
+  assert.deepEqual(images.map((img) => img.fetchUrl), order.map((url) => `${RELAY}?url=${encodeURIComponent(url)}`));
   assert.ok(markdown.includes(`![Image 1](${order[0]})  ![Image 2](${order[1]})`));
   assert.match(markdown, /## Comments\n\n_Comments couldn't be loaded._/);
+});
+
+test("a preview.redd.it gallery image is fetched as its i.redd.it original", async () => {
+  const data = structuredClone(fixture("gallery"));
+  const p = data.data[0], id = p.gallery_data.items[0].media_id;
+  p.media_metadata[id].s.u = `https://preview.redd.it/${id}.jpeg?width=640&s=abc`;
+  const { images } = formatReddit(await loadReddit({ site: "reddit", id: "1y39kxx" },
+    fakeFetch({ ...routesFor("1y39kxx", "gallery", null), "/posts/ids?ids=1y39kxx": data })));
+  assert.equal(images[0].url, p.media_metadata[id].s.u);
+  assert.equal(images[0].fetchUrl, `${RELAY}?url=${encodeURIComponent(`https://i.redd.it/${id}.jpeg`)}`);
+});
+
+test("a slugged preview.redd.it name is fetched by its media id", async () => {
+  const data = structuredClone(fixture("gallery"));
+  const p = data.data[0], id = p.gallery_data.items[0].media_id;
+  p.media_metadata[id].s.u = `https://preview.redd.it/some-title-v0-${id}.jpeg?width=640&format=pjpg&s=abc`;
+  const { images } = formatReddit(await loadReddit({ site: "reddit", id: "1y39kxx" },
+    fakeFetch({ ...routesFor("1y39kxx", "gallery", null), "/posts/ids?ids=1y39kxx": data })));
+  assert.equal(images[0].fetchUrl, `${RELAY}?url=${encodeURIComponent(`https://i.redd.it/${id}.jpeg`)}`);
+});
+
+test("a preview.redd.it name of another shape is not rewritten", async () => {
+  const data = structuredClone(fixture("gallery"));
+  const p = data.data[0], id = p.gallery_data.items[0].media_id;
+  const odd = `https://preview.redd.it/foo-bar.png?s=abc`;
+  p.media_metadata[id].s.u = odd;
+  const { images } = formatReddit(await loadReddit({ site: "reddit", id: "1y39kxx" },
+    fakeFetch({ ...routesFor("1y39kxx", "gallery", null), "/posts/ids?ids=1y39kxx": data })));
+  assert.equal(images[0].fetchUrl, odd);
 });
 
 test("crosspost uses the original's media and says where it came from", async () => {
@@ -96,6 +127,7 @@ test("crosspost uses the original's media and says where it came from", async ()
   assert.ok(markdown.includes('**Original title:** "The Wife Wolf". A crumpled paper towel in my weed bag.'));
   assert.equal(images.length, 1);
   assert.equal(images[0].url, "https://i.redd.it/2tc7bnpnl93i1.jpeg");
+  assert.equal(images[0].fetchUrl, `${RELAY}?url=${encodeURIComponent(images[0].url)}`);
   const sameTitle = structuredClone(post("crosspost"));
   sameTitle.title = sameTitle.crosspost_parent_list[0].title;
   assert.ok(!formatReddit({ post: sameTitle, comments: [] }).markdown.includes("Original title:"));

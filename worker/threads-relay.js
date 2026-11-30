@@ -2,13 +2,19 @@
 // threads.com sends no CORS header, so the page can't read it directly. This relay only fetches
 // Threads post and share links and hands back the HTML; all parsing happens in the page
 // (threads.js), so a change on Meta's side is a Pages fix, not a redeploy.
-// It also resolves Reddit share links (/r/<sub>/s/<code>), which a page can't follow itself.
+// It also resolves Reddit share links (/r/<sub>/s/<code>), which a page can't follow itself,
+// and passes through i.redd.it images, which send no CORS header, so the page can attach them.
 
 const HOSTS = new Set(["threads.com", "www.threads.com", "threads.net", "www.threads.net"]);
 const PATH = /^\/(?:@[\w.]+\/post\/[\w-]+|t\/[\w-]+|share\/[\w-]+)\/?$/;
 const REDDIT_HOSTS = new Set(["reddit.com", "www.reddit.com", "old.reddit.com", "new.reddit.com", "m.reddit.com"]);
 const REDDIT_SHARE = /^\/r\/\w+\/s\/\w+\/?$/;
 const REDDIT_POST = /^\/r\/\w+\/comments\/\w+(?:\/|$)/;
+const IMAGE_HOSTS = new Set(["i.redd.it"]);
+const IMAGE_PATH = /^\/\w+\.(?:jpe?g|png|gif|webp)$/i;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const IMAGE_TIMEOUT_MS = 20000;
+const IMAGE_TYPE = /^\s*image\/(?:jpeg|png|gif|webp)\s*(?:;|$)/i;
 const ALLOWED_ORIGINS = new Set(["https://shania87.github.io", "http://localhost:8000", "http://127.0.0.1:8000"]);
 const MAX_HOPS = 3;
 
@@ -41,6 +47,13 @@ function redditUrl(raw, path, base) {
 
 export const redditShareUrl = (raw) => redditUrl(raw, REDDIT_SHARE);
 
+export function imageUrl(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  // Rebuilt from the fixed host, so a port or query in the input never reaches the fetch.
+  return allowed(url, IMAGE_HOSTS, IMAGE_PATH) ? new URL("https://i.redd.it" + url.pathname) : null;
+}
+
 function reply(status, body, origin) {
   const headers = { "Content-Type": "application/json; charset=utf-8", "Vary": "Origin" };
   if (ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
@@ -57,6 +70,46 @@ async function resolveRedditShare(url, origin, fetchImpl) {
   return reply(200, { url: post.href }, origin);
 }
 
+// Content-Length is the encoded size when upstream compresses, so decoded bytes are counted too.
+function capped(body) {
+  let seen = 0;
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      seen += chunk.byteLength;
+      if (seen > MAX_IMAGE_BYTES) controller.error(new Error("Image too large."));
+      else controller.enqueue(chunk);
+    },
+  }));
+}
+
+// Streams the image instead of buffering it. A declared size over the cap is refused up front;
+// capped() enforces it on the bytes either way, so a missing Content-Length is fine.
+async function fetchImage(url, origin, fetchImpl) {
+  let res;
+  try {
+    res = await fetchImpl(url, { headers: { "User-Agent": BROWSER_HEADERS["User-Agent"] }, redirect: "manual",
+      signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS) });
+  } catch {
+    return reply(504, { error: "Reddit's image host didn't answer." }, origin);
+  }
+  const type = res.headers.get("Content-Type") || "";
+  const length = Number(res.headers.get("Content-Length") ?? 0);
+  const refused = !res.ok || !res.body || !IMAGE_TYPE.test(type)
+    ? reply(502, { error: `Reddit's image host returned HTTP ${res.status}.` }, origin)
+    : length > MAX_IMAGE_BYTES
+      ? reply(413, { error: "Image too large." }, origin)
+      : null;
+  if (refused) {
+    try { await res.body?.cancel(); } catch { /* an errored body needs no cancelling */ }
+    return refused;
+  }
+  // private: the CORS header depends on Origin, and shared caches may ignore Vary.
+  const headers = { "Content-Type": type, "Cache-Control": "private, max-age=86400", "Vary": "Origin",
+    "X-Content-Type-Options": "nosniff" };
+  if (ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
+  return new Response(capped(res.body), { status: 200, headers });
+}
+
 export async function relay(request, fetchImpl = fetch) {
   const origin = request.headers.get("Origin") || "";
   if (request.method !== "GET") return reply(405, { error: "GET only." }, origin);
@@ -65,6 +118,8 @@ export async function relay(request, fetchImpl = fetch) {
   const target = new URL(request.url).searchParams.get("url") || "";
   const share = redditShareUrl(target);
   if (share) return resolveRedditShare(share, origin, fetchImpl);
+  const image = imageUrl(target);
+  if (image) return fetchImage(image, origin, fetchImpl);
 
   const url = threadsUrl(target);
   if (!url) return reply(400, { error: "Not a Threads post link." }, origin);

@@ -1,17 +1,20 @@
 // Getting markdown and images out of the page and into the LLM app.
 
 const MAX_FILES = 4;
+const TIMEOUT_MS = 20000;
 
 // Images are fetched as soon as the preview renders. navigator.share() needs a recent tap,
 // and waiting for downloads after the tap can use that up.
 export async function prefetch(images, fetchImpl = fetch) {
   await Promise.all(images.map(async (img, i) => {
     try {
-      const res = await fetchImpl(img.url);
+      // A stalled image would otherwise keep Share disabled. Older browsers lack timeout(): no deadline there.
+      const res = await fetchImpl(img.fetchUrl || img.url, { signal: AbortSignal.timeout?.(TIMEOUT_MS) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
-      const ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
-      img.file = new File([blob], `post2md-${img.tweetId}-${i + 1}.${ext}`, { type: blob.type });
+      const type = blob.type.split(";")[0].trim(); // drop MIME parameters, or they end up in the filename
+      const ext = (type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+      img.file = new File([blob], `post2md-${img.tweetId}-${i + 1}.${ext}`, { type });
     } catch (err) {
       img.error = String(err.message || err);
     }

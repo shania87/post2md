@@ -1,5 +1,7 @@
 // Turns loadReddit() output into markdown plus the list of images worth attaching.
 
+import { RELAY } from "./threads.js";
+
 const MAX_REPLY_DEPTH = 4;
 const REMOVED = new Set(["[removed]", "[deleted]"]);
 const COMMENT_MEDIA_RE = /!\[(gif|img)\]\(([^)\s]+)\)/gi;
@@ -48,8 +50,21 @@ const postUrl = (post) => (/^\/(?:r|user)\/[\w-]+\/comments\/\w+\//.test(post.pe
   ? `https://www.reddit.com${post.permalink}`
   : `https://www.reddit.com/comments/${post.id}/`);
 
+// Reddit's image hosts send no CORS header, so the file is downloaded through our relay.
+// A preview.redd.it image is fetched as its i.redd.it original (same media id). Preview names
+// can carry a title slug ("title-v0-<id>.jpg"); any other preview shape is left as it is.
+// shortcut: assumes the original keeps the preview's extension; probe .jpeg/.jpg if live 404s show up.
+const PREVIEW_FILE = /^\/(?:[\w-]+-v0-)?(\w+\.(?:jpe?g|png|gif|webp))$/i;
+
+function attachUrl(url) {
+  const { hostname, pathname } = new URL(url);
+  const file = hostname === "i.redd.it" ? pathname.slice(1)
+    : hostname === "preview.redd.it" ? pathname.match(PREVIEW_FILE)?.[1] : null;
+  return file ? `${RELAY}?url=${encodeURIComponent("https://i.redd.it/" + file)}` : url;
+}
+
 function imageLine(url, post, images, caption) {
-  images.push({ url, checked: true, tweetId: post.id });
+  images.push({ url, fetchUrl: attachUrl(url), checked: true, tweetId: post.id });
   const line = `![Image ${images.length}](${mdUrl(url)})`;
   return caption ? `${line} ${caption}` : line;
 }

@@ -28,6 +28,10 @@
     h1 { font-size: 1.25rem; margin: 0 0 4px; }
     .sub { color: var(--muted); margin: 0 0 16px; font-size: 0.9rem; }
     form { display: flex; gap: 8px; }
+    .field { position: relative; flex: 1; min-width: 0; display: flex; }
+    .field input[type=text] { padding-right: 84px; }
+    #paste { position: absolute; top: 5px; right: 5px; bottom: 5px; padding: 0 12px; font-size: 0.85rem; }
+    #paste[hidden] { display: none; }
     input[type=text] {
       flex: 1; min-width: 0; padding: 10px 12px; font: inherit; color: inherit;
       background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
@@ -70,7 +74,10 @@
     <p class="sub">Share an X, Threads or Reddit post here, then share the result into Claude or ChatGPT.</p>
 
     <form id="form">
-      <input id="input" type="text" inputmode="url" autocomplete="off" placeholder="Paste an X, Threads or Reddit link" aria-label="Post link">
+      <div class="field">
+        <input id="input" type="text" inputmode="url" autocomplete="off" placeholder="Paste an X, Threads or Reddit link" aria-label="Post link">
+        <button id="paste" type="button" hidden>Paste</button>
+      </div>
       <button type="submit">Go</button>
     </form>
 

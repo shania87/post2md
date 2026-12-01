@@ -109,8 +109,11 @@ $("form").addEventListener("submit", (event) => {
 // Only fills the box; the user still taps Go. Hidden where the browser can't read the clipboard.
 $("paste").hidden = !navigator.clipboard?.readText;
 $("paste").addEventListener("click", async () => {
+  const before = $("input").value;
   try {
     const text = (await navigator.clipboard.readText()).trim();
+    // The read can wait on a permission prompt; don't clobber what the user typed meanwhile.
+    if ($("input").value !== before) return;
     if (!text) {
       setStatus("The clipboard is empty.", "error");
       return;

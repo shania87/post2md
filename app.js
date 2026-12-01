@@ -106,6 +106,23 @@ $("form").addEventListener("submit", (event) => {
   run(value);
 });
 
+// Only fills the box; the user still taps Go. Hidden where the browser can't read the clipboard.
+$("paste").hidden = !navigator.clipboard?.readText;
+$("paste").addEventListener("click", async () => {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    if (!text) {
+      setStatus("The clipboard is empty.", "error");
+      return;
+    }
+    $("input").value = text;
+    setStatus("");
+  } catch {
+    $("input").focus();
+    setStatus("Clipboard access was blocked. Long-press the box and paste.", "error");
+  }
+});
+
 $("includeReplies").addEventListener("change", () => {
   if (!current || !loaded) return;
   // Only the markdown changes; the image list (and any downloads in progress) stay as they are.

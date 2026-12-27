@@ -106,6 +106,15 @@ $("form").addEventListener("submit", (event) => {
   run(value);
 });
 
+// Firefox and Safari have no such permission to turn on (the query throws), so they get no steps.
+async function clipboardDenied() {
+  try {
+    return (await navigator.permissions.query({ name: "clipboard-read" })).state === "denied";
+  } catch {
+    return false;
+  }
+}
+
 // Only fills the box; the user still taps Go. Hidden where the browser can't read the clipboard.
 $("paste").hidden = !navigator.clipboard?.readText;
 $("paste").addEventListener("click", async () => {
@@ -122,7 +131,10 @@ $("paste").addEventListener("click", async () => {
     setStatus("");
   } catch {
     $("input").focus();
-    setStatus("Clipboard access was blocked. Long-press the box and paste.", "error");
+    const help = await clipboardDenied()
+      ? " To turn the Paste button on, click the icon to the left of the address bar, open the site's permissions, allow Clipboard, then reload."
+      : "";
+    setStatus(`Clipboard access was blocked. Paste the link into the box yourself.${help}`, "error");
   }
 });
 

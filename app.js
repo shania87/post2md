@@ -106,17 +106,20 @@ $("form").addEventListener("submit", (event) => {
   run(value);
 });
 
-// Firefox and Safari have no such permission (the query throws); they confirm each read with their own Paste popup.
-async function clipboardDenied() {
+// null where the browser has no such permission (Firefox, Safari): the query throws.
+async function clipboardReadState() {
   try {
-    return (await navigator.permissions.query({ name: "clipboard-read" })).state === "denied";
+    return (await navigator.permissions.query({ name: "clipboard-read" })).state;
   } catch {
-    return false;
+    return null;
   }
 }
 
-// Only fills the box; the user still taps Go. Hidden where the browser can't read the clipboard.
-$("paste").hidden = !navigator.clipboard?.readText;
+// Only fills the box; the user still taps Go. Stays hidden without the permission, because those
+// browsers confirm every read with their own Paste popup, which a page can't turn off.
+clipboardReadState().then((state) => {
+  $("paste").hidden = !state || !navigator.clipboard?.readText;
+});
 $("paste").addEventListener("click", async () => {
   const before = $("input").value;
   try {
@@ -130,8 +133,8 @@ $("paste").addEventListener("click", async () => {
     $("input").value = text;
     setStatus("");
   } catch (err) {
-    const denied = await clipboardDenied();
-    // Not allowed but not denied means the user closed the browser's popup or prompt; that's not a failure.
+    const denied = await clipboardReadState() === "denied";
+    // Not allowed but not denied means the user closed the browser's prompt; that's not a failure.
     if (err.name === "NotAllowedError" && !denied) return;
     $("input").focus();
     const help = denied

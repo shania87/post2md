@@ -106,7 +106,7 @@ $("form").addEventListener("submit", (event) => {
   run(value);
 });
 
-// Firefox and Safari have no such permission to turn on (the query throws), so they get no steps.
+// Firefox and Safari have no such permission (the query throws); they confirm each read with their own Paste popup.
 async function clipboardDenied() {
   try {
     return (await navigator.permissions.query({ name: "clipboard-read" })).state === "denied";
@@ -129,9 +129,12 @@ $("paste").addEventListener("click", async () => {
     }
     $("input").value = text;
     setStatus("");
-  } catch {
+  } catch (err) {
+    const denied = await clipboardDenied();
+    // Not allowed but not denied means the user closed the browser's popup or prompt; that's not a failure.
+    if (err.name === "NotAllowedError" && !denied) return;
     $("input").focus();
-    const help = await clipboardDenied()
+    const help = denied
       ? " To turn the Paste button on, click the icon to the left of the address bar, open the site's permissions, allow Clipboard, then reload."
       : "";
     setStatus(`Clipboard access was blocked. Paste the link into the box yourself.${help}`, "error");
